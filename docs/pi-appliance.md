@@ -68,6 +68,9 @@ Pi 4で4K60を選ぶ場合にはファームウェア設定 `hdmi_enable_4kp60=1
 この構成は4Kテレビでも1080pを使うため、その設定は不要です。
 labwcの起動時にはEDIDの優先モードが選ばれる場合があるので、アプリ起動前に `wlr-randr` でも1920×1080の60Hzを選びます。
 60.000Hzが選べない場合は、テレビが59.940Hzを提示していればそちらを使います。
+Pi 4の表示コントローラー（vc4）はGPU（v3d）が描画したバッファを直接表示できないため、
+labwcのダイレクトスキャンアウトは `WLR_SCENE_DISABLE_DIRECT_SCANOUT=1` で無効にし、常に合成して表示します。
+有効なままだと試行が毎回失敗し、カーネルログに `vc4-drm gpu: swiotlb buffer is full` が出続けます。
 [Piの出力モード指定](https://www.raspberrypi.com/documentation/computers/configuration.html#set-the-kms-display-mode)
 
 ### 接続先をカードに入れる
