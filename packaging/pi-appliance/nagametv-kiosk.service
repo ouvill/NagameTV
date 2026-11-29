@@ -16,6 +16,9 @@ Environment=XDG_SEAT=seat0
 Environment=XDG_VTNR=1
 Environment=LIBSEAT_BACKEND=logind
 Environment=WLR_RENDERER=gles2
+# Pi 4 vc4 cannot import v3d client buffers, so every direct-scanout attempt
+# fails through swiotlb, logs a kernel warning and falls back to composition.
+Environment=WLR_SCENE_DISABLE_DIRECT_SCANOUT=1
 Environment=QT_QPA_PLATFORM=wayland
 Environment=LANG=ja_JP.UTF-8
 Environment=NAGAMETV_DEINTERLACE=greedyl

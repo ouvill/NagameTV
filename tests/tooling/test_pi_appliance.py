@@ -208,6 +208,10 @@ while True:
         self.assertIn("Environment=NAGAMETV_DEINTERLACE=greedyl", unit)
         self.assertIn("Environment=NAGAMETV_DEINTERLACE_FIELDS=one", unit)
 
+    def test_kiosk_composites_instead_of_attempting_direct_scanout(self):
+        unit = (PAYLOAD / "nagametv-kiosk.service").read_text().splitlines()
+        self.assertIn("Environment=WLR_SCENE_DISABLE_DIRECT_SCANOUT=1", unit)
+
     @unittest.skipUnless(yaml is not None, "PyYAML is required to parse appliance YAML")
     def test_network_examples_require_the_selected_interface(self):
         wired, wifi = (yaml.safe_load((PAYLOAD / name).read_text()) for name in NETWORK_CONFIGS)
