@@ -10,6 +10,8 @@
 
 // Observe the window before Qt Quick's hover delivery. In particular, this
 // does not depend on HoverHandler receiving events from the Wayland backend.
+// Key presses are observed here too: a focused button, slider or list may
+// accept the key before any QML handler outside it sees the press.
 // The item owns the observer; Qt removes its event filter when it is destroyed.
 class ViewerPointerActivity final : public QObject {
 public:
@@ -35,10 +37,15 @@ protected:
       if (item_->isVisible() && item_->isEnabled())
         QMetaObject::invokeMethod(item_, "pointerExited", Qt::DirectConnection);
       break;
+    case QEvent::KeyPress:
+      // The QML component declares keyActivity().
+      if (item_->isVisible() && item_->isEnabled())
+        QMetaObject::invokeMethod(item_, "keyActivity", Qt::DirectConnection);
+      break;
     default:
       break;
     }
-    return false; // Observe only: clicks, dragging and hover still reach controls.
+    return false; // Observe only: clicks, keys, dragging and hover still reach controls.
   }
 
 private:

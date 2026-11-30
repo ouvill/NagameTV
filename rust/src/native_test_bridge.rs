@@ -120,6 +120,8 @@ pub mod ffi {
         fn sendPointerEnter(window: Pin<&mut QQuickWindow>, position: &QPointF);
         #[rust_name = "send_pointer_leave"]
         fn sendPointerLeave(window: Pin<&mut QQuickWindow>);
+        #[rust_name = "send_key_press"]
+        fn sendKeyPress(window: Pin<&mut QQuickWindow>);
         #[rust_name = "install_test_pointer_activity"]
         unsafe fn installPointerActivity(item: *mut QQuickItem);
     }
@@ -163,6 +165,9 @@ pub mod ffi {
         #[qsignal]
         #[rust_name = "pointer_exited"]
         fn pointerExited(self: Pin<&mut NativeActivityItem>);
+        #[qsignal]
+        #[rust_name = "key_activity"]
+        fn keyActivity(self: Pin<&mut NativeActivityItem>);
         #[inherit]
         #[rust_name = "set_size"]
         fn setSize(self: Pin<&mut NativeActivityItem>, size: &QSizeF);
