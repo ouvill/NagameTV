@@ -198,6 +198,10 @@ ViewerWindow {
         if (wasOpen) restoreFocus(focusHistory.sidebar);
     }
     property bool showCommentComposer: false
+    function dismissControls() {
+        surface.forceActiveFocus();
+        overlayVisibility.dismiss();
+    }
     function closeCommentComposer() {
         root.showCommentComposer = false;
         surface.forceActiveFocus();
@@ -304,7 +308,9 @@ ViewerWindow {
         enabled: !root.closing
         playing: player.playing
         // Like main, the persistent sidebar does not pin the video controls.
-        pinned: root.showChannels || root.showGuide || inputContext.popupOpen || inputContext.editingText || viewerActions.controlsFocused || playerControls.screenshotHovered || recordingTimeline.pressed || recordingTimeline.hovered
+        navigating: viewerActions.controlsFocused
+        onNavigationIdle: root.dismissControls()
+        pinned: root.showChannels || root.showGuide || inputContext.popupOpen || inputContext.editingText || playerControls.screenshotHovered || recordingTimeline.pressed || recordingTimeline.hovered
             // A resting pointer on a control must not let the controls fade under it;
             // the next click would only bring them back instead of pressing the button.
             || controlsHover.hovered || modeHover.hovered
@@ -360,10 +366,7 @@ ViewerWindow {
             || (recordingTimeline.activeFocus && inputContext.focusItem instanceof Slider && (inputContext.focusItem as Slider).visualFocus)
         onControlsDismissRequested: {
             if (recordingTimeline.activeFocus) playerControls.enter();
-            else {
-                surface.forceActiveFocus();
-                overlayVisibility.dismiss();
-            }
+            else root.dismissControls();
         }
         onLibraryCloseRequested: root.closeRecordingLibrary()
         canCapture: screenshot.canCapture
@@ -516,8 +519,10 @@ ViewerWindow {
         }
         signal activity
         signal pointerExited
+        signal keyActivity
         onActivity: overlayVisibility.pointerActivity()
         onPointerExited: overlayVisibility.pointerExited()
+        onKeyActivity: overlayVisibility.keyActivity()
         Component.onCompleted: player.observe_pointer(surface)
         Rectangle {
             id: videoPicture

@@ -1997,7 +1997,11 @@ fn check_recording(
         engine,
         "modeNavigation.mode === ModeNavigation.None && player.recording && player.media_active",
     )?;
-    wait_for(app, engine, "!overlayVisibility.pinned")?;
+    wait_for(
+        app,
+        engine,
+        "!overlayVisibility.pinned && !overlayVisibility.navigating",
+    )?;
     assert!(evaluate(
         engine,
         "surface.activity(); overlayVisibility.controlsVisible"
@@ -2271,6 +2275,20 @@ fn check_recording(
         "inputContext.videoFocused && !recordingTimeline.navigationSlider.emphasized"
     )?);
     wait_for(app, engine, "!overlayVisibility.controlsVisible")?;
+    // Focused controls outlast the pointer timeout, then return focus to the video.
+    evaluate(engine, "overlayVisibility.navigationHideDelay = 300; true")?;
+    ffi::clickRootKey(engine.pin_mut(), &QString::from("Down"))?;
+    wait_for(
+        app,
+        engine,
+        "viewerActions.controlsFocused && overlayVisibility.controlsVisible",
+    )?;
+    wait_for(
+        app,
+        engine,
+        "inputContext.videoFocused && !overlayVisibility.controlsVisible",
+    )?;
+    evaluate(engine, "overlayVisibility.navigationHideDelay = 5000; true")?;
     evaluate(engine, "viewerActions.playbackToggle.trigger(); true")?;
     wait_for(app, engine, "player.paused && !player.seeking")?;
     // Real key input must accumulate against the latest target even before the

@@ -9,8 +9,10 @@ TestCase {
         id: component
         Viewer.OverlayVisibility {
             hideDelay: 60
+            navigationHideDelay: 150
         }
     }
+    SignalSpy { id: navigationIdle; signalName: "navigationIdle" }
     property var overlay
     function initTestCase() {
         failOnWarning(/.*/);
@@ -18,6 +20,8 @@ TestCase {
     function init() {
         overlay = createTemporaryObject(component, this);
         verify(overlay !== null);
+        navigationIdle.clear();
+        navigationIdle.target = overlay;
     }
     function test_play_stop_and_activity() {
         wait(100);
@@ -93,5 +97,32 @@ TestCase {
         compare(overlay.controlsVisible, false);
         overlay.playing = false;
         compare(overlay.controlsVisible, true);
+    }
+    function test_keyboard_navigation_keeps_controls_until_idle() {
+        overlay.playing = true;
+        overlay.navigating = true;
+        wait(100);
+        compare(overlay.controlsVisible, true);
+        overlay.keyActivity();
+        wait(100);
+        compare(navigationIdle.count, 0);
+        navigationIdle.wait(500);
+        compare(overlay.controlsVisible, true);
+        compare(overlay.mayHide, false);
+    }
+    function test_navigation_idle_waits_for_playback_and_pins() {
+        overlay.navigating = true;
+        wait(250);
+        compare(navigationIdle.count, 0);
+        overlay.playing = true;
+        overlay.pinned = true;
+        wait(250);
+        compare(navigationIdle.count, 0);
+        overlay.pinned = false;
+        navigationIdle.wait(500);
+        overlay.navigating = false;
+        overlay.keyActivity();
+        wait(250);
+        compare(navigationIdle.count, 1);
     }
 }

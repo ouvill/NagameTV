@@ -11,6 +11,7 @@
 #include <QtGui/QDragEnterEvent>
 #include <QtGui/QDropEvent>
 #include <QtGui/QImage>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtSvg/QSvgRenderer>
@@ -205,6 +206,10 @@ inline void sendPointerEnter(QQuickWindow &window, const QPointF &position) {
 }
 inline void sendPointerLeave(QQuickWindow &window) {
     QEvent event(QEvent::Leave);
+    QCoreApplication::sendEvent(&window, &event);
+}
+inline void sendKeyPress(QQuickWindow &window) {
+    QKeyEvent event(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
     QCoreApplication::sendEvent(&window, &event);
 }
 #endif

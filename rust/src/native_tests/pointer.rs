@@ -42,6 +42,18 @@ pub fn run() -> i32 {
     let _exit_connection = item.pin_mut().on_pointer_exited(move |_| {
         received_exits.fetch_add(1, Ordering::SeqCst);
     });
+    let keys = Arc::new(AtomicUsize::new(0));
+    let received_keys = keys.clone();
+    let _key_connection = item.pin_mut().on_key_activity(move |_| {
+        received_keys.fetch_add(1, Ordering::SeqCst);
+    });
+    ffi::send_key_press(first.pin_mut());
+    assert_eq!(keys.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "Key presses are not pointer activity"
+    );
     ffi::send_mouse_move(first.pin_mut(), &QPointF::new(20.0, 20.0));
     assert_eq!(count.load(Ordering::SeqCst), 1);
     ffi::send_mouse_move(first.pin_mut(), &QPointF::new(20.0, 20.0));
@@ -53,6 +65,12 @@ pub fn run() -> i32 {
     item.pin_mut().set_enabled(false);
     ffi::send_pointer_leave(first.pin_mut());
     assert_eq!(exits.load(Ordering::SeqCst), 0);
+    ffi::send_key_press(first.pin_mut());
+    assert_eq!(
+        keys.load(Ordering::SeqCst),
+        1,
+        "Disabled items do not emit key activity"
+    );
     ffi::send_mouse_move(first.pin_mut(), &QPointF::new(25.0, 25.0));
     assert_eq!(
         count.load(Ordering::SeqCst),
@@ -64,6 +82,13 @@ pub fn run() -> i32 {
     unsafe { item.pin_mut().set_parent_item(second.content_item()) };
     ffi::send_pointer_leave(first.pin_mut());
     assert_eq!(exits.load(Ordering::SeqCst), 0, "Old window is detached");
+    ffi::send_key_press(first.pin_mut());
+    ffi::send_key_press(second.pin_mut());
+    assert_eq!(
+        keys.load(Ordering::SeqCst),
+        2,
+        "Key presses follow the window change"
+    );
     ffi::send_mouse_move(first.pin_mut(), &QPointF::new(30.0, 30.0));
     assert_eq!(
         count.load(Ordering::SeqCst),
@@ -105,7 +130,9 @@ pub fn run() -> i32 {
     );
     ffi::send_mouse_move(second.pin_mut(), &QPointF::new(40.0, 40.0));
     ffi::send_pointer_leave(second.pin_mut());
+    ffi::send_key_press(second.pin_mut());
     assert_eq!(exits.load(Ordering::SeqCst), 2);
+    assert_eq!(keys.load(Ordering::SeqCst), 2);
     assert_eq!(
         count.load(Ordering::SeqCst),
         4,
