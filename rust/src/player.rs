@@ -278,11 +278,9 @@ pub mod ffi {
         #[qproperty(f64, comment_opacity, READ, NOTIFY)]
         #[qproperty(f64, comment_speed, READ, NOTIFY)]
         #[qproperty(QString, comment_display, READ = comment_display, NOTIFY)]
-        #[qproperty(QString, comment_placement, READ = comment_placement, NOTIFY)]
         #[qproperty(QString, comment_density, READ = comment_density, NOTIFY)]
         #[qproperty(bool, evaluation_comment_list, READ = evaluation_comment_list, CONSTANT)]
         #[qproperty(bool, evaluation_wide_comments, READ = evaluation_wide_comments, CONSTANT)]
-        #[qproperty(bool, evaluation_collision_layout, READ = evaluation_collision_layout, CONSTANT)]
         #[qproperty(f64, video_aspect_ratio, READ, NOTIFY)]
         #[qproperty(bool, comment_shadow_enabled, READ, NOTIFY)]
         #[qproperty(bool, comments_allowed, READ, NOTIFY)]
@@ -827,19 +825,13 @@ pub mod ffi {
         fn configure_comment_cache_limit(self: Pin<&mut Player>, mib: i32) -> bool;
         fn comment_cache_limit_mib(self: &Player) -> i32;
         #[qinvokable]
-        fn configure_comment_presentation(
-            self: Pin<&mut Player>,
-            display: QString,
-            placement: QString,
-        ) -> bool;
+        fn configure_comment_presentation(self: Pin<&mut Player>, display: QString) -> bool;
         fn comment_display(self: &Player) -> QString;
-        fn comment_placement(self: &Player) -> QString;
         fn comment_density(self: &Player) -> QString;
         #[qinvokable]
         fn configure_comment_density(self: Pin<&mut Player>, density: QString) -> bool;
         fn evaluation_comment_list(self: &Player) -> bool;
         fn evaluation_wide_comments(self: &Player) -> bool;
-        fn evaluation_collision_layout(self: &Player) -> bool;
         fn comment_model(self: &Player) -> *mut CommentModel;
         #[qinvokable]
         fn refresh_channels(self: Pin<&mut Player>, force: bool);

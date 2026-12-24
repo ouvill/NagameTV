@@ -16,7 +16,6 @@ futures-lite = "2.6"
 tempfile = "3.27"
 
 [features]
-evaluation-collision-layout = []
 network = ["dep:futures-util", "dep:reqwest", "dep:tokio", "dep:tokio-tungstenite", "dep:time", "dep:tracing"]
 
 [dependencies.tracing]

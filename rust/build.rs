@@ -23,8 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if cfg!(feature = "distribution")
         && cfg!(any(
             feature = "evaluation-comment-list",
-            feature = "evaluation-wide-comments",
-            feature = "evaluation-collision-layout"
+            feature = "evaluation-wide-comments"
         ))
     {
         return Err(

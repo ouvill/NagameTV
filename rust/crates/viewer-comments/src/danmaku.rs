@@ -5,9 +5,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, time::Duration};
 mod presentation;
 use presentation::{Admission, Arc};
-pub use presentation::{
-    DensityMode, DisplayMode, POP_MAX_ROTATION_DEGREES, PlacementMode, Presentation, Visual,
-};
+pub use presentation::{DensityMode, DisplayMode, POP_MAX_ROTATION_DEGREES, Presentation, Visual};
 
 const SCROLL_SECONDS: f64 = 5.;
 const FIXED_SECONDS: f64 = 4.;
@@ -198,10 +196,23 @@ impl Active {
         }
     }
 
-    // Local evaluation only. JP4695583: estimated expiry 2026-12-11;
-    // JP6526304 / JP7178462: 2027-03-02. Registry status is unverified.
-    // Normal builds omit pairwise overlap and catch-up code entirely.
-    #[cfg(feature = "evaluation-collision-layout")]
+    fn free_row(
+        &self,
+        rows: &[Vec<Active>],
+        preferred: usize,
+        range: std::ops::Range<usize>,
+        clock: Duration,
+    ) -> Option<usize> {
+        std::iter::once(preferred)
+            .chain(range.filter(|&row| row != preferred))
+            .find(|&row| {
+                rows.get(row).is_none_or(|entries| {
+                    entries.iter().all(|other| self.separate_from(other, clock))
+                })
+            })
+    }
+
+    // Relative motion is linear, so the smallest gap occurs at one endpoint.
     fn separate_from(&self, other: &Self, clock: Duration) -> bool {
         match (&self.motion, &other.motion) {
             (Motion::Scrolling { .. }, Motion::Scrolling { .. }) => {
@@ -217,31 +228,6 @@ impl Active {
             | (Motion::Scrolling { .. }, Motion::Fixed) => false,
             (Motion::Pop { .. }, _) | (_, Motion::Pop { .. }) => {
                 unreachable!("validated presentation")
-            }
-        }
-    }
-
-    #[cfg(feature = "evaluation-collision-layout")]
-    fn admits(&self, left: f64, velocity: f64, clock: Duration) -> bool {
-        match self.motion {
-            Motion::Fixed => false,
-            Motion::Pop { .. } => unreachable!("validated presentation"),
-            Motion::Scrolling {
-                from_x,
-                velocity: previous_velocity,
-                born,
-            } => {
-                // A resize changes the new comment's entry point, but not an
-                // existing comment's trajectory or the gap needed to follow it.
-                let elapsed = clock.saturating_sub(born).as_secs_f64();
-                let right = from_x + self.width - elapsed * previous_velocity;
-                if right <= 0. {
-                    return true;
-                }
-                let gap = left - right - 10.;
-                gap >= 0.
-                    && (velocity <= previous_velocity
-                        || gap / (velocity - previous_velocity) >= right / previous_velocity)
             }
         }
     }
@@ -413,27 +399,8 @@ impl Engine {
         self.seek(self.position);
         true
     }
-    fn collision_layout(&self) -> bool {
-        // All comments use independent placement, including in evaluation builds.
-        match self.density {
-            DensityMode::All => false,
-            DensityMode::Normal => match self.presentation.placement() {
-                PlacementMode::Sequential | PlacementMode::Random => false,
-                #[cfg(feature = "evaluation-collision-layout")]
-                PlacementMode::Collision => true,
-            },
-        }
-    }
-    fn top_spread(&self) -> bool {
-        match self.presentation.placement() {
-            PlacementMode::Sequential => match self.presentation.display() {
-                DisplayMode::Scroll => true,
-                DisplayMode::Pop => false,
-            },
-            PlacementMode::Random => false,
-            #[cfg(feature = "evaluation-collision-layout")]
-            PlacementMode::Collision => false,
-        }
+    fn scroll_seconds(&self) -> f64 {
+        SCROLL_SECONDS / self.speed.unwrap_or(1.)
     }
     pub fn lane_count(&self) -> usize {
         self.viewport.lanes()
@@ -510,8 +477,7 @@ impl Engine {
     fn relayout(&mut self, measured: MeasuredLayout) -> Vec<Relayout> {
         let mut updates = Vec::with_capacity(self.active);
         let previous = std::mem::take(&mut self.lanes);
-        #[cfg(feature = "evaluation-collision-layout")]
-        let collision = self.collision_layout();
+        let visible_rows = self.lane_count();
         for (kind, lanes) in previous.into_iter().enumerate() {
             for (old_row, entries) in lanes.into_iter().enumerate() {
                 for mut entry in entries {
@@ -529,10 +495,7 @@ impl Engine {
                     let to_x = match &mut entry.motion {
                         Motion::Fixed | Motion::Pop { .. } => from_x,
                         Motion::Scrolling { velocity, .. } => {
-                            // Normal placement preserves velocity when text is resized;
-                            // its speed must not become a function of glyph width.
-                            #[cfg(feature = "evaluation-collision-layout")]
-                            if collision && !remaining.is_zero() {
+                            if !remaining.is_zero() {
                                 *velocity = (from_x.max(-width) + width) / remaining.as_secs_f64();
                             }
                             let velocity = *velocity;
@@ -545,25 +508,13 @@ impl Engine {
                         }
                     };
                     let rows = &mut self.lanes[kind];
-                    let row = old_row;
-                    #[cfg(feature = "evaluation-collision-layout")]
-                    let row = if collision {
-                        let fits = |row: usize| {
-                            rows.get(row).is_none_or(|entries| {
-                                entries
-                                    .iter()
-                                    .all(|other| entry.separate_from(other, self.clock))
-                            })
-                        };
-                        if fits(old_row) {
-                            old_row
-                        } else {
-                            (0..=rows.len())
-                                .find(|&row| fits(row))
-                                .expect("new row is empty")
-                        }
-                    } else {
-                        row
+                    let row = match entry.motion {
+                        Motion::Pop { .. } => old_row,
+                        // A full screen must not push a previously visible label
+                        // into a new, clipped row during remeasurement.
+                        Motion::Fixed | Motion::Scrolling { .. } => entry
+                            .free_row(rows, old_row, 0..visible_rows, self.clock)
+                            .unwrap_or(old_row),
                     };
                     if row >= rows.len() {
                         rows.resize_with(row + 1, Vec::new);
@@ -645,7 +596,7 @@ impl Engine {
         self.origins[kind(position)].target
     }
     fn reflow(&mut self) {
-        if !self.collision_layout() {
+        if self.presentation.display() == DisplayMode::Pop {
             // Independent origins follow UI margins, never other comments.
             for kind in 0..3 {
                 let target = if kind == 2 {
@@ -736,7 +687,7 @@ impl Engine {
             })
             .collect()
     }
-    #[cfg(all(test, feature = "evaluation-collision-layout"))]
+    #[cfg(test)]
     fn positions(&self) -> Vec<(Id, f64)> {
         self.visuals()
             .into_iter()
@@ -800,25 +751,18 @@ impl Engine {
         if age >= MAX_LIFETIME {
             return None;
         }
-        let collision = self.collision_layout();
-        let (sequence, scroll_rows) = if collision {
-            (0, self.lane_count())
-        } else {
-            let time = match start {
-                // Keep the arrival's time slot even when several updates are
-                // delivered together. Its visual lifetime still starts now.
-                Start::Now(time) | Start::At(time) => time,
-            };
-            let admitted =
-                self.admission
-                    .reserve(time, self.lane_count(), &comment, self.density)?;
-            (admitted.sequence(), admitted.scroll_rows())
-        };
         let speed = self.speed.unwrap_or(1.);
         let display = self.presentation.display();
         let (motion, total, visual, to_x) = match display {
             DisplayMode::Pop => {
-                let arc = Arc::new(seed, sequence, self.presentation.placement(), speed);
+                // Batched arrivals retain their own time slots.
+                let time = match start {
+                    Start::Now(time) | Start::At(time) => time,
+                };
+                let sequence =
+                    self.admission
+                        .reserve(time, self.lane_count(), &comment, self.density)?;
+                let arc = Arc::new(seed, sequence, speed);
                 let visual = arc.at(age, width, self.viewport);
                 (
                     Motion::Pop {
@@ -832,28 +776,18 @@ impl Engine {
             }
             DisplayMode::Scroll => {
                 let seconds = match (comment.position, self.viewport.full_screen) {
-                    (Position::Right, _) => SCROLL_SECONDS,
-                    (Position::Top | Position::Bottom, false) => FIXED_SECONDS,
-                    (Position::Top | Position::Bottom, true) => FULLSCREEN_FIXED_SECONDS,
-                } / speed;
+                    (Position::Right, _) => self.scroll_seconds(),
+                    (Position::Top | Position::Bottom, false) => FIXED_SECONDS / speed,
+                    (Position::Top | Position::Bottom, true) => FULLSCREEN_FIXED_SECONDS / speed,
+                };
                 let (motion, total, x, to_x) = match comment.position {
                     Position::Right => {
-                        let velocity = if collision {
-                            (self.viewport.width + width) / seconds
-                        } else {
-                            self.viewport.width / seconds
-                        };
+                        let velocity = (self.viewport.width + width) / seconds;
                         if !velocity.is_finite() || velocity <= 0. {
                             return None;
                         }
-                        let total = Duration::from_secs_f64(if collision {
-                            seconds
-                        } else {
-                            ((self.viewport.width + width) / velocity)
-                                .min(MAX_LIFETIME.as_secs_f64())
-                        });
+                        let total = Duration::from_secs_f64(seconds);
                         let x = self.viewport.width - velocity * age.as_secs_f64();
-                        let to_x = self.viewport.width - velocity * total.as_secs_f64();
                         (
                             Motion::Scrolling {
                                 from_x: x,
@@ -862,7 +796,7 @@ impl Engine {
                             },
                             total,
                             x,
-                            to_x,
+                            -width,
                         )
                     }
                     Position::Top | Position::Bottom => {
@@ -897,41 +831,19 @@ impl Engine {
             DisplayMode::Scroll => kind(comment.position),
         };
         let range = self.admission_rows(kind);
-        let (first, limit) = (range.start, range.end);
-        if limit <= first {
+        if range.is_empty() {
             return None;
         }
+        let lanes = &mut self.lanes[kind];
         let lane = match display {
             DisplayMode::Pop => 0,
-            DisplayMode::Scroll => {
-                let available = limit - first;
-                let rows = if self.top_spread() && comment.position == Position::Right {
-                    available.min(scroll_rows)
-                } else {
-                    available
-                };
-                first + self.presentation.placement().row(sequence, seed, rows)
-            }
-        };
-        let lanes = &mut self.lanes[kind];
-        #[cfg(feature = "evaluation-collision-layout")]
-        let lane = if collision {
-            (first..limit.min(lanes.len().max(first) + 1)).find(|&index| {
-                lanes.get(index).is_none_or(|entries| {
-                    entries.iter().all(|entry| match start {
-                        Start::Now(_) => match active.motion {
-                            Motion::Scrolling { velocity, .. } => {
-                                entry.admits(visual.x, velocity, self.clock)
-                            }
-                            Motion::Fixed => false,
-                            Motion::Pop { .. } => unreachable!("validated presentation"),
-                        },
-                        Start::At(_) => active.separate_from(entry, self.clock),
-                    })
-                })
-            })?
-        } else {
-            lane
+            DisplayMode::Scroll => active
+                .free_row(lanes, range.start, range.clone(), self.clock)
+                .or_else(|| match self.density {
+                    DensityMode::Normal => comment.own.then_some(range.start),
+                    // Only occupied rows can reach this fallback.
+                    DensityMode::All => range.min_by_key(|&row| lanes[row].len()),
+                })?,
         };
         if lane >= lanes.len() {
             lanes.resize_with(lane + 1, Vec::new);
@@ -982,16 +894,6 @@ impl Engine {
     }
     pub fn seek(&mut self, position: Duration) {
         self.clear();
-        if self.top_spread()
-            && let Some(through) = position.checked_sub(MAX_LIFETIME)
-        {
-            self.admission.restore_density(
-                &self.timeline,
-                through,
-                self.lane_count(),
-                self.density,
-            );
-        }
         self.delivered.clear();
         self.position = position;
         self.clock = position;
@@ -1036,6 +938,12 @@ impl Engine {
             let mut record = record.clone();
             if matches!(self.cursor_mode, CursorMode::Restoring) {
                 record.timing = Timing::Scheduled;
+                if self.presentation.display() == DisplayMode::Scroll
+                    && record.comment.position == Position::Right
+                    && self.position - record.time >= Duration::from_secs_f64(self.scroll_seconds())
+                {
+                    continue;
+                }
             }
             return Some(record);
         }
@@ -1131,5 +1039,5 @@ pub fn parse_timeline(json: &str) -> Result<Vec<TimedComment>, LoadError> {
 
 #[cfg(test)]
 mod presentation_tests;
-#[cfg(all(test, feature = "evaluation-collision-layout"))]
+#[cfg(test)]
 mod tests;

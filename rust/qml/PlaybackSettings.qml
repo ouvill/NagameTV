@@ -14,9 +14,7 @@ ScrollView {
     required property bool shadowEnabled
     required property bool statsVisible
     property string displayMode: "scroll"
-    property string placementMode: "sequential"
     property string densityMode: "normal"
-    property bool evaluationCollision: false
     property bool appearanceExpanded: false
     // Audio and subtitles use the same player actions as the playback bar popups.
     property bool playing: false
@@ -34,7 +32,7 @@ ScrollView {
     signal audioTrackRequested(string trackId)
     signal subtitlesRequested(bool shown)
     signal densityRequested(string densityMode)
-    signal presentationRequested(string displayMode, string placementMode)
+    signal presentationRequested(string displayMode)
     signal danmakuRequested(bool enabled)
     signal adjusted(real textSize, real textOpacity, real speed)
     signal statsRequested(bool visible)
@@ -160,11 +158,9 @@ ScrollView {
             visible: root.appearanceExpanded
             enabled: root.commentsEnabled
             displayMode: root.displayMode
-            placementMode: root.placementMode
             densityMode: root.densityMode
-            evaluationCollision: root.evaluationCollision
             onDensitySelected: function(density) { root.densityRequested(density); }
-            onSelected: function(display, placement) { root.presentationRequested(display, placement); }
+            onSelected: function(display) { root.presentationRequested(display); }
         }
         SettingsToggle {
             id: shadowToggle

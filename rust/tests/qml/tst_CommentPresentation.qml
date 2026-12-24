@@ -61,20 +61,20 @@ TestCase {
         const fullDuration = entry.duration;
         verify(overlay.controller.update_timeline(live, receivedAt + 1, false));
         compare(entries()[0], entry);
-        fuzzyCompare(entry.x, overlay.width - overlay.width * 0.5 / 5, 0.01);
+        fuzzyCompare(entry.x, overlay.width - (overlay.width + entry.width) * 0.5 / 5, 0.01);
         overlay.paused = true;
         const replay = JSON.stringify([{id: "stored", time: postedAt, text: "遅れて届いた新着"}]);
         verify(overlay.controller.update_timeline(replay, receivedAt, true));
         compare(overlay.activeCount, 1);
-        fuzzyCompare(entries()[0].x, overlay.width - overlay.width * (receivedAt - postedAt) / 5, 0.01);
+        fuzzyCompare(entries()[0].x, overlay.width - (overlay.width + entries()[0].width) * (receivedAt - postedAt) / 5, 0.01);
         verify(Math.abs(entries()[0].duration - (fullDuration - 2000)) <= 1);
     }
     function test_default_burst_budget_and_clear() {
         const burst = Array.from({length: 1000}, (_, i) => ({time: 0, text: "burst " + i}));
         verify(overlay.controller.load_timeline(JSON.stringify(burst)));
         seek(0);
-        compare(overlay.activeCount, 2);
-        compare(entries().length, 2);
+        compare(overlay.activeCount, overlay.laneCount);
+        compare(entries().length, overlay.laneCount);
         overlay.clearComments();
         compare(overlay.screenshotLayer(overlay).commands.length, 0);
         tryCompare(overlay, "visualCount", 0);
@@ -89,17 +89,18 @@ TestCase {
         overlay.shadowEnabled = false;
         overlay.displayMode = data.mode;
         const count = 128;
+        const standardCount = data.mode === "scroll" ? overlay.laneCount : 2;
         const burst = Array.from({length: count}, (_, i) => ({id: String(i), time: 0, text: "burst " + i}));
         verify(overlay.controller.load_timeline(JSON.stringify(burst)));
         seek(0);
-        compare(overlay.activeCount, 2);
+        compare(overlay.activeCount, standardCount);
         overlay.densityMode = "all";
         compare(overlay.activeCount, count);
         compare(entries().length, count);
         tryCompare(overlay, "visualCount", count);
         overlay.densityMode = "normal";
-        compare(overlay.activeCount, 2);
-        tryCompare(overlay, "visualCount", 2);
+        compare(overlay.activeCount, standardCount);
+        tryCompare(overlay, "visualCount", standardCount);
         overlay.densityMode = "all";
         verify(overlay.controller.advance(20));
         compare(overlay.activeCount, 0);
@@ -112,7 +113,7 @@ TestCase {
         compare(overlay.activeCount, 3);
         const old = entries();
         const x = old[0].x;
-        fuzzyCompare(x, 640 - 640 * 2 / 5, 0.01);
+        fuzzyCompare(x, 640 - (640 + old[0].width) * 2 / 5, 0.01);
         wait(100);
         compare(old[0].x, x);
         overlay.width = 800;
@@ -128,7 +129,6 @@ TestCase {
     }
     function test_fountain_seek_restore_fade_and_snapshot_pose() {
         overlay.displayMode = "pop";
-        overlay.placementMode = "random";
         overlay.paused = true;
         load();
         seek(2);

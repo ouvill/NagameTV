@@ -211,9 +211,7 @@ Item {
                 property string comment_display: "scroll"
                 property string comment_density: "normal"
                 function configure_comment_density(density) { comment_density = density; return true; }
-                property string comment_placement: "sequential"
-                property bool evaluation_collision_layout: false
-                function configure_comment_presentation(display, placement) { comment_display = display; comment_placement = placement; return true; }
+                function configure_comment_presentation(display) { comment_display = display; return true; }
                 property real comment_speed: 1
                 property bool comment_shadow_enabled: true
                 function configure_comment_shadow(value) { comment_shadow_enabled = value; }
@@ -331,7 +329,7 @@ Item {
                 backend.ui_scale = "100";
                 backend.configure_live_buffer(250);
                 backend.configure_timeshift_options("pause_memory", 256, 1024, 60);
-                backend.comment_display = "scroll"; backend.comment_placement = "sequential";
+                backend.comment_display = "scroll";
                 backend.comment_density = "normal";
                 backend.remote_enabled = false;
                 backend.remote_address = "0.0.0.0";
@@ -666,7 +664,6 @@ Item {
                 keyClick(Qt.Key_Down); expectFocus("danmakuEnabled");
                 keyClick(Qt.Key_Down); expectFocus("motion-scroll");
                 keyClick(Qt.Key_Right); compare(backend.comment_display, "pop");
-                keyClick(Qt.Key_Down); expectFocus("placement-sequential");
                 keyClick(Qt.Key_Down); expectFocus("density-normal");
                 keyClick(Qt.Key_Down);
                 const slider = findChild(findChild(panel.contentItem, "commentSize"), "settingSlider");

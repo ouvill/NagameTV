@@ -1678,54 +1678,28 @@ fn check_comment_presentation() -> TestResult {
     let changes = Arc::new(Mutex::new(Vec::new()));
     let observed = changes.clone();
     let _display = player.pin_mut().on_comment_display_changed(move |player| {
-        observed.lock().unwrap().push((
-            player.comment_display().to_string(),
-            player.comment_placement().to_string(),
-        ));
+        observed
+            .lock()
+            .unwrap()
+            .push(player.comment_display().to_string());
     });
-    let observed = changes.clone();
-    let _placement = player
-        .pin_mut()
-        .on_comment_placement_changed(move |player| {
-            observed.lock().unwrap().push((
-                player.comment_display().to_string(),
-                player.comment_placement().to_string(),
-            ));
-        });
     assert!(
         player
             .pin_mut()
-            .configure_comment_presentation("pop".into(), "random".into())
-    );
-    assert_eq!(
-        *changes.lock().unwrap(),
-        [
-            ("pop".into(), "random".into()),
-            ("pop".into(), "random".into())
-        ]
+            .configure_comment_presentation("pop".into())
     );
     assert!(
         !player
             .pin_mut()
-            .configure_comment_presentation("pop".into(), "collision".into())
-    );
-    assert!(
-        !player
-            .pin_mut()
-            .configure_comment_presentation("unknown".into(), "random".into())
+            .configure_comment_presentation("unknown".into())
     );
     assert_eq!(player.comment_display().to_string(), "pop");
-    assert_eq!(player.comment_placement().to_string(), "random");
     assert!(
         player
             .pin_mut()
-            .configure_comment_presentation("pop".into(), "random".into())
+            .configure_comment_presentation("pop".into())
     );
-    assert_eq!(changes.lock().unwrap().len(), 2);
-    assert_eq!(
-        player.evaluation_collision_layout(),
-        cfg!(feature = "evaluation-collision-layout")
-    );
+    assert_eq!(*changes.lock().unwrap(), ["pop"]);
     assert_eq!(
         player.evaluation_comment_list(),
         cfg!(feature = "evaluation-comment-list")

@@ -19,7 +19,7 @@ Item {
                 programJson: "null"
                 onPageRequested: function(value) { page = value; }
                 onDanmakuRequested: function(value) { danmakuEnabled = value; }
-                onPresentationRequested: function(display, placement) { displayMode = display; placementMode = placement; }
+                onPresentationRequested: function(display) { displayMode = display; }
                 onDensityRequested: function(value) { densityMode = value; }
                 onAdjusted: function(size, opacity, rate) { textSize = size; textOpacity = opacity; speed = rate; }
                 onShadowRequested: function(value) { shadowEnabled = value; }
@@ -41,7 +41,7 @@ Item {
                 tryVerify(() => sidebar !== null);
                 sidebar.page = ProgramSidebar.Playback;
                 sidebar.commentsEnabled = true; sidebar.danmakuEnabled = false;
-                sidebar.displayMode = "scroll"; sidebar.placementMode = "sequential"; sidebar.densityMode = "normal";
+                sidebar.displayMode = "scroll"; sidebar.densityMode = "normal";
                 sidebar.textSize = 24; sidebar.textOpacity = 1; sidebar.speed = 1;
                 sidebar.statsVisible = false; sidebar.shadowEnabled = true;
                 adjusted.clear(); toggled.clear();
@@ -94,8 +94,6 @@ Item {
                 keyClick(Qt.Key_Down); expectFocus("motion-scroll");
                 keyClick(Qt.Key_Right); expectFocus("motion-pop");
                 compare(sidebar.displayMode, "pop");
-                keyClick(Qt.Key_Down); expectFocus("placement-sequential");
-                keyClick(Qt.Key_Right); compare(sidebar.placementMode, "random");
                 keyClick(Qt.Key_Down); expectFocus("density-normal");
                 for (const name of ["playbackShadowToggle", "playbackStatsToggle"]) {
                     keyClick(Qt.Key_Down); expectFocus(name);

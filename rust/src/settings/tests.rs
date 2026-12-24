@@ -744,11 +744,10 @@ fn comment_density_defaults_and_choice_survive_restart() -> Result<(), Box<dyn s
 
 #[test]
 fn comment_modes_roundtrip_and_old_preferences_keep_normal_defaults() {
-    use viewer_comments::danmaku::{DisplayMode, PlacementMode, Presentation};
+    use viewer_comments::danmaku::{DisplayMode, Presentation};
     let mut prefs: Preferences = toml::from_str("danmaku_enabled = true").unwrap();
     assert_eq!(prefs.comment_presentation, Presentation::default());
-    prefs.comment_presentation =
-        Presentation::new(DisplayMode::Pop, PlacementMode::Random).unwrap();
+    prefs.comment_presentation = Presentation::new(DisplayMode::Pop);
     let saved = toml::to_string(&prefs).unwrap();
     assert_eq!(
         toml::from_str::<Preferences>(&saved)
@@ -761,11 +760,14 @@ fn comment_modes_roundtrip_and_old_preferences_keep_normal_defaults() {
     )
     .unwrap();
     assert_eq!(old.comment_presentation.display(), DisplayMode::Scroll);
-    #[cfg(not(feature = "evaluation-collision-layout"))]
-    assert_eq!(
-        old.comment_presentation.placement(),
-        PlacementMode::Sequential
-    );
+    let previous = toml::from_str::<Preferences>(
+        "[comment_presentation]
+display = 'pop'
+placement = 'random'",
+    )
+    .unwrap();
+    assert_eq!(previous.comment_presentation.display(), DisplayMode::Pop);
+    assert!(!toml::to_string(&previous).unwrap().contains("placement ="));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 use super::*;
 
-fn engine(display: DisplayMode, placement: PlacementMode) -> Engine {
+fn engine(display: DisplayMode) -> Engine {
     let mut engine = Engine::default();
-    engine.set_presentation(Presentation::new(display, placement).unwrap());
+    engine.set_presentation(Presentation::new(display));
     engine
         .configure(
             Viewport {
@@ -38,7 +38,7 @@ fn live_arrival_starts_at_edge_with_full_lifetime_and_is_not_repeated() {
     let received = seconds(10.).unwrap();
     let measured = seconds(10.5).unwrap();
     for position in [Position::Right, Position::Top, Position::Bottom] {
-        let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+        let mut e = engine(DisplayMode::Scroll);
         let mut live = record("arrival", received.as_secs_f64(), position);
         live.timing = Timing::Live;
         e.load_at(vec![live.clone()], received);
@@ -48,7 +48,7 @@ fn live_arrival_starts_at_edge_with_full_lifetime_and_is_not_repeated() {
         let spawn = e.measured(measurement.id.value(), width).unwrap();
         let expected_lifetime = if position == Position::Right {
             assert_eq!(spawn.from_x, e.viewport.width);
-            seconds((e.viewport.width + width) / (e.viewport.width / SCROLL_SECONDS)).unwrap()
+            seconds(SCROLL_SECONDS).unwrap()
         } else {
             seconds(FIXED_SECONDS).unwrap()
         };
@@ -64,7 +64,7 @@ fn live_arrival_starts_at_edge_with_full_lifetime_and_is_not_repeated() {
 
 #[test]
 fn live_future_waits_and_explicit_seek_restores_elapsed_position() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     let mut live = record("future", 5., Position::Right);
     live.timing = Timing::Live;
     e.load_at(vec![live], seconds(3.).unwrap());
@@ -79,23 +79,24 @@ fn live_future_waits_and_explicit_seek_restores_elapsed_position() {
     let restored = timed(&mut e, due, 128.).unwrap();
     assert_eq!(
         restored.from_x,
-        e.viewport.width - e.viewport.width * 2. / SCROLL_SECONDS
+        e.viewport.width - (e.viewport.width + 128.) * 2. / SCROLL_SECONDS
     );
     assert_eq!(restored.lifetime, spawn.lifetime - seconds(2.).unwrap());
 }
 
 #[test]
-fn default_admission_limits_bursts_without_comparing_glyphs() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    assert!(direct(&mut e, 2000.).is_some());
-    assert!(direct(&mut e, 2000.).is_some());
-    for _ in 0..1000 {
-        assert!(direct(&mut e, 20.).is_none());
+fn standard_scroll_fills_every_row_before_rejecting_a_burst() {
+    let mut e = engine(DisplayMode::Scroll);
+    assert!(e.lane_count() > 12);
+    for row in 0..e.lane_count() {
+        assert_eq!(
+            direct(&mut e, 100.).unwrap().y,
+            row as f64 * e.viewport.spacing()
+        );
     }
-    assert_eq!(e.active_count(), 2);
+    assert!(direct(&mut e, 100.).is_none());
     e.advance_wall(Duration::from_secs(1));
-    assert!(direct(&mut e, 2000.).is_some());
-    assert_eq!(e.active_count(), 3);
+    assert_eq!(direct(&mut e, 100.).unwrap().y, 0.);
 }
 
 #[test]
@@ -106,31 +107,32 @@ fn own_posts_bypass_density_limits_without_consuming_other_posts_slots() {
         [true, false, true, false, true, false],
     ];
     for display in [DisplayMode::Scroll, DisplayMode::Pop] {
-        for placement in [PlacementMode::Sequential, PlacementMode::Random] {
-            for position in [Position::Right, Position::Top, Position::Bottom] {
-                for density in [DensityMode::Normal, DensityMode::All] {
-                    for order in orders {
-                        let mut e = engine(display, placement);
-                        e.set_density(density);
-                        let mut others = 0;
-                        let mut admitted = 0;
-                        for own in order {
-                            let mut comment = Comment::new("test", position, 0xffffff).unwrap();
-                            comment.own = own;
-                            let measurement = e.prepare(comment).unwrap();
-                            let spawn = e.measured(measurement.id.value(), 128.);
-                            others += usize::from(!own);
-                            let expected = own || density == DensityMode::All || others <= 2;
-                            assert_eq!(spawn.is_some(), expected);
-                            if let Some(spawn) = spawn {
-                                assert_eq!(spawn.comment.own, own);
-                                admitted += 1;
-                            }
+        for position in [Position::Right, Position::Top, Position::Bottom] {
+            for density in [DensityMode::Normal, DensityMode::All] {
+                for order in orders {
+                    let mut e = engine(display);
+                    e.set_density(density);
+                    let mut others = 0;
+                    let mut admitted = 0;
+                    for own in order {
+                        let mut comment = Comment::new("test", position, 0xffffff).unwrap();
+                        comment.own = own;
+                        let measurement = e.prepare(comment).unwrap();
+                        let spawn = e.measured(measurement.id.value(), 128.);
+                        others += usize::from(!own);
+                        let expected = display == DisplayMode::Scroll
+                            || own
+                            || density == DensityMode::All
+                            || others <= 2;
+                        assert_eq!(spawn.is_some(), expected);
+                        if let Some(spawn) = spawn {
+                            assert_eq!(spawn.comment.own, own);
+                            admitted += 1;
                         }
-                        assert_eq!(e.active_count(), admitted);
-                        assert_eq!(e.advance_wall(MAX_LIFETIME).len(), admitted);
-                        assert_eq!(e.active_count(), 0);
                     }
+                    assert_eq!(e.active_count(), admitted);
+                    assert_eq!(e.advance_wall(MAX_LIFETIME).len(), admitted);
+                    assert_eq!(e.active_count(), 0);
                 }
             }
         }
@@ -140,44 +142,50 @@ fn own_posts_bypass_density_limits_without_consuming_other_posts_slots() {
 #[test]
 fn own_live_post_in_a_full_slot_is_displayed_once_and_restored_on_seek() {
     for display in [DisplayMode::Scroll, DisplayMode::Pop] {
-        for placement in [PlacementMode::Sequential, PlacementMode::Random] {
-            let mut e = engine(display, placement);
-            let received = seconds(10.).unwrap();
-            let mut own = record("own", received.as_secs_f64(), Position::Right);
-            own.comment.own = true;
-            let mut records = vec![
-                record("first", received.as_secs_f64(), Position::Right),
-                record("second", received.as_secs_f64(), Position::Right),
-                record("skipped", received.as_secs_f64(), Position::Right),
-                own,
-            ];
-            for record in &mut records {
-                record.timing = Timing::Live;
-            }
-            e.load_at(records.clone(), received);
-            let mut shown = Vec::new();
-            while let Some(due) = e.next_due() {
-                let id = due.id.clone();
-                if let Some(spawn) = timed(&mut e, due, 128.) {
-                    assert_eq!(spawn.comment.own, id.as_ref() == "own");
-                    shown.push(id);
-                }
-            }
-            assert_eq!(shown, ["first".into(), "second".into(), "own".into()]);
-            e.replace(records);
-            assert!(e.next_due().is_none(), "refresh must not repeat own posts");
-
-            e.seek(received + Duration::from_secs(1));
-            let mut restored = Vec::new();
-            while let Some(due) = e.next_due() {
-                assert_eq!(due.timing, Timing::Scheduled);
-                let id = due.id.clone();
-                if timed(&mut e, due, 128.).is_some() {
-                    restored.push(id);
-                }
-            }
-            assert_eq!(restored, shown);
+        let mut e = engine(display);
+        e.configure(
+            Viewport {
+                height: 124.,
+                ..e.viewport
+            },
+            1.,
+        )
+        .unwrap();
+        let received = seconds(10.).unwrap();
+        let mut own = record("own", received.as_secs_f64(), Position::Right);
+        own.comment.own = true;
+        let mut records = vec![
+            record("first", received.as_secs_f64(), Position::Right),
+            record("second", received.as_secs_f64(), Position::Right),
+            record("skipped", received.as_secs_f64(), Position::Right),
+            own,
+        ];
+        for record in &mut records {
+            record.timing = Timing::Live;
         }
+        e.load_at(records.clone(), received);
+        let mut shown = Vec::new();
+        while let Some(due) = e.next_due() {
+            let id = due.id.clone();
+            if let Some(spawn) = timed(&mut e, due, 128.) {
+                assert_eq!(spawn.comment.own, id.as_ref() == "own");
+                shown.push(id);
+            }
+        }
+        assert_eq!(shown, ["first".into(), "second".into(), "own".into()]);
+        e.replace(records);
+        assert!(e.next_due().is_none(), "refresh must not repeat own posts");
+
+        e.seek(received + Duration::from_secs(1));
+        let mut restored = Vec::new();
+        while let Some(due) = e.next_due() {
+            assert_eq!(due.timing, Timing::Scheduled);
+            let id = due.id.clone();
+            if timed(&mut e, due, 128.).is_some() {
+                restored.push(id);
+            }
+        }
+        assert_eq!(restored, shown);
     }
 }
 
@@ -185,58 +193,51 @@ fn own_live_post_in_a_full_slot_is_displayed_once_and_restored_on_seek() {
 fn fullscreen_switches_keep_new_and_existing_scrolls_at_the_same_speed() {
     let comment_width = 100.;
     let sample_interval = Duration::from_secs(1);
-    for placement in [
-        PlacementMode::Sequential,
-        PlacementMode::Random,
-        #[cfg(feature = "evaluation-collision-layout")]
-        PlacementMode::Collision,
-    ] {
-        for viewport_width in [640., 1920.] {
-            for speed in [0.5, 1., 2.] {
-                let mut e = engine(DisplayMode::Scroll, placement);
+    for viewport_width in [640., 1920.] {
+        for speed in [0.5, 1., 2.] {
+            let mut e = engine(DisplayMode::Scroll);
+            e.configure(
+                Viewport {
+                    width: viewport_width,
+                    ..e.viewport
+                },
+                speed,
+            )
+            .unwrap();
+            let mut previous = direct(&mut e, comment_width).unwrap();
+            e.advance_wall(sample_interval);
+            for full_screen in [true, false] {
                 e.configure(
                     Viewport {
-                        width: viewport_width,
+                        full_screen,
                         ..e.viewport
                     },
                     speed,
                 )
                 .unwrap();
-                let mut previous = direct(&mut e, comment_width).unwrap();
+                let next = direct(&mut e, comment_width).unwrap();
+                assert_eq!(previous.lifetime, next.lifetime);
+                let x = |e: &Engine, id| {
+                    e.visuals()
+                        .into_iter()
+                        .find(|(token, _)| *token == id)
+                        .unwrap()
+                        .1
+                        .x
+                };
+                let previous_x = x(&e, previous.id);
+                let next_x = x(&e, next.id);
                 e.advance_wall(sample_interval);
-                for full_screen in [true, false] {
-                    e.configure(
-                        Viewport {
-                            full_screen,
-                            ..e.viewport
-                        },
-                        speed,
-                    )
-                    .unwrap();
-                    let next = direct(&mut e, comment_width).unwrap();
-                    assert_eq!(previous.lifetime, next.lifetime);
-                    let x = |e: &Engine, id| {
-                        e.visuals()
-                            .into_iter()
-                            .find(|(token, _)| *token == id)
-                            .unwrap()
-                            .1
-                            .x
-                    };
-                    let previous_x = x(&e, previous.id);
-                    let next_x = x(&e, next.id);
-                    e.advance_wall(sample_interval);
-                    assert_eq!(previous_x - x(&e, previous.id), next_x - x(&e, next.id));
-                    previous = next;
-                }
+                assert_eq!(previous_x - x(&e, previous.id), next_x - x(&e, next.id));
+                previous = next;
             }
         }
     }
 }
 
 #[test]
-fn width_does_not_affect_velocity_and_overlap_is_allowed() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+fn one_row_rejects_a_faster_follower_until_it_can_exit_safely() {
+    let mut e = engine(DisplayMode::Scroll);
     e.configure(
         Viewport {
             height: 94.,
@@ -245,24 +246,134 @@ fn width_does_not_affect_velocity_and_overlap_is_allowed() {
         1.,
     )
     .unwrap();
-    let first = direct(&mut e, 2000.).unwrap();
+    let first = direct(&mut e, 20.).unwrap();
     e.advance_wall(Duration::from_secs(1));
-    let second = direct(&mut e, 20.).unwrap();
-    assert_eq!(first.y, second.y, "one row, no collision-based relocation");
-    let before = e.visuals();
+    assert!(e.visuals()[0].1.x + first.width < e.viewport.width);
+    assert!(direct(&mut e, 640.).is_none());
+    e.advance_wall(Duration::from_secs(2));
+    let second = direct(&mut e, 640.).unwrap();
+    assert_eq!(second.y, first.y);
+    assert_eq!(second.lifetime, first.lifetime);
+    assert_eq!(second.to_x, -second.width);
+}
+
+#[test]
+fn faster_follower_uses_another_row_even_with_a_clear_entry() {
+    let mut e = engine(DisplayMode::Scroll);
+    let first = direct(&mut e, 20.).unwrap();
     e.advance_wall(Duration::from_secs(1));
-    let after = e.visuals();
-    assert_eq!(before[0].1.x - after[0].1.x, before[1].1.x - after[1].1.x);
+    assert!(e.visuals()[0].1.x + first.width + 10. < e.viewport.width);
+    let follower = direct(&mut e, 640.).unwrap();
+    assert_eq!(follower.y, first.y + e.viewport.spacing());
+    assert_eq!(follower.lifetime, first.lifetime);
+}
+
+#[test]
+fn enlarging_text_separates_previously_safe_neighbors() {
+    let mut e = engine(DisplayMode::Scroll);
+    let first = direct(&mut e, 100.).unwrap();
+    e.advance_wall(Duration::from_secs(1));
+    let second = direct(&mut e, 100.).unwrap();
+    assert_eq!(first.y, second.y);
+    let ConfigurationChange::Remeasure { round, .. } = e
+        .configure(
+            Viewport {
+                font_size: 72.,
+                ..e.viewport
+            },
+            1.,
+        )
+        .unwrap()
+    else {
+        panic!("expected remeasurement")
+    };
     assert!(
-        before[0].1.x + first.width > before[1].1.x,
-        "overlap is deliberately permitted"
+        e.remeasured(round.value(), first.id.value(), 300.)
+            .is_empty()
     );
-    assert!(first.lifetime <= MAX_LIFETIME);
+    let updates = e.remeasured(round.value(), second.id.value(), 300.);
+    assert_eq!(updates.len(), 2);
+    assert_ne!(updates[0].y, updates[1].y);
+    assert_eq!(updates[0].remaining, Duration::from_secs(4));
+    assert_eq!(updates[1].remaining, Duration::from_secs(5));
+}
+
+#[test]
+fn both_densities_share_width_based_speed_and_safe_rows_until_full() {
+    for density in [DensityMode::Normal, DensityMode::All] {
+        let mut e = engine(DisplayMode::Scroll);
+        e.set_density(density);
+        e.configure(
+            Viewport {
+                height: 124.,
+                ..e.viewport
+            },
+            1.,
+        )
+        .unwrap();
+        let short = direct(&mut e, 20.).unwrap();
+        e.advance_wall(Duration::from_secs(1));
+        let long = direct(&mut e, 640.).unwrap();
+        assert_eq!(short.y, 0.);
+        assert_eq!(long.y, e.viewport.spacing());
+        assert_eq!(short.lifetime, long.lifetime);
+        assert_eq!(long.to_x, -640.);
+        e.advance_wall(Duration::from_secs(1));
+        let visuals = e.visuals();
+        assert_eq!(visuals[0].1.x, 640. - 2. * 132.);
+        assert_eq!(visuals[1].1.x, 640. - 256.);
+        let overflow = direct(&mut e, 2000.);
+        match density {
+            DensityMode::Normal => assert!(overflow.is_none()),
+            DensityMode::All => {
+                assert_eq!(overflow.unwrap().y, short.y);
+                assert_eq!(direct(&mut e, 2000.).unwrap().y, long.y);
+            }
+        }
+    }
+}
+
+#[test]
+fn all_density_remeasurement_keeps_overflow_inside_the_viewport() {
+    let mut e = engine(DisplayMode::Scroll);
+    e.set_density(DensityMode::All);
+    e.configure(
+        Viewport {
+            height: 124.,
+            ..e.viewport
+        },
+        1.,
+    )
+    .unwrap();
+    let burst: Vec<_> = (0..8).map(|_| direct(&mut e, 100.).unwrap()).collect();
+    e.advance_wall(Duration::from_secs(1));
+    let ConfigurationChange::Remeasure { round, .. } = e
+        .configure(
+            Viewport {
+                font_size: 36.,
+                ..e.viewport
+            },
+            1.,
+        )
+        .unwrap()
+    else {
+        panic!("expected remeasurement")
+    };
+    let updates: Vec<_> = burst
+        .iter()
+        .flat_map(|item| e.remeasured(round.value(), item.id.value(), 200.))
+        .collect();
+    assert_eq!(updates.len(), burst.len());
+    for update in updates {
+        assert!(update.y == 0. || update.y == e.viewport.spacing());
+        assert_eq!(update.remaining, Duration::from_secs(4));
+        assert_eq!(update.to_x, -200.);
+    }
 }
 
 #[test]
 fn sparse_scrolling_stays_in_the_top_few_rows_even_late_in_playback() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     let sparse_interval = Duration::from_secs(1);
     let top_rows = 3;
     e.advance_wall(Duration::from_secs(47));
@@ -279,9 +390,10 @@ fn sparse_scrolling_stays_in_the_top_few_rows_even_late_in_playback() {
 
 #[test]
 fn dense_scrolling_expands_then_new_comments_return_to_top_without_moving_survivors() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     let dense_interval = Duration::from_millis(250);
     let long_width = 2000.;
+    e.set_density(DensityMode::All);
     let mut lowest: f64 = 0.;
     for _ in 0..20 {
         let spawn = direct(&mut e, long_width).unwrap();
@@ -295,51 +407,34 @@ fn dense_scrolling_expands_then_new_comments_return_to_top_without_moving_surviv
     let before = e.visuals();
     e.advance_wall(Duration::from_secs(4));
     let after = e.visuals();
-    assert_eq!(before.len(), after.len(), "long comments still survive");
-    for ((before_id, before), (after_id, after)) in before.iter().zip(&after) {
-        assert_eq!(before_id, after_id);
+    assert_eq!(after.len(), 3);
+    for (after_id, after) in &after {
+        let (_, before) = before.iter().find(|(id, _)| id == after_id).unwrap();
         assert_eq!(before.y, after.y, "density never relocates a survivor");
     }
     assert_eq!(direct(&mut e, long_width).unwrap().y, 0.);
 }
 
 #[test]
-fn rejected_bursts_and_fixed_comments_do_not_expand_the_scrolling_band() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    let fixed_interval = Duration::from_millis(250);
-    for _ in 0..8 {
-        let measurement = e
-            .prepare(Comment::new("fixed", Position::Top, 0xffffff).unwrap())
-            .unwrap();
-        assert!(e.measured(measurement.id.value(), 100.).is_some());
-        let measurement = e
-            .prepare(Comment::new("second fixed", Position::Bottom, 0xffffff).unwrap())
-            .unwrap();
-        assert!(e.measured(measurement.id.value(), 100.).is_some());
-        assert!(
-            direct(&mut e, 100.).is_none(),
-            "fixed comments filled this slot"
-        );
-        e.advance_wall(fixed_interval);
+fn fixed_comments_use_free_rows_without_consuming_scrolling_capacity() {
+    let mut e = engine(DisplayMode::Scroll);
+    for position in [Position::Top, Position::Bottom] {
+        for row in 0..e.lane_count() {
+            let request = e
+                .prepare(Comment::new("fixed", position, 0xffffff).unwrap())
+                .unwrap();
+            let fixed = e.measured(request.id.value(), 100.).unwrap();
+            assert_eq!(fixed.y.abs(), row as f64 * e.viewport.spacing());
+        }
     }
     assert_eq!(direct(&mut e, 100.).unwrap().y, 0.);
-    assert!(direct(&mut e, 100.).is_some());
-    for _ in 0..100 {
-        assert!(direct(&mut e, 100.).is_none());
-    }
-    e.advance_wall(Duration::from_secs(1));
-    assert!(direct(&mut e, 100.).unwrap().y < 3. * e.viewport.spacing());
 }
 
 #[test]
-fn density_band_keeps_admission_width_independent_and_respects_resized_viewport() {
-    let mut narrow = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    let mut wide = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    for _ in 0..20 {
-        let small = direct(&mut narrow, 20.).unwrap();
-        let large = direct(&mut wide, 2000.).unwrap();
-        assert_eq!(small.y, large.y, "glyph widths cannot choose the row");
-        narrow.advance_wall(Duration::from_millis(250));
+fn full_rows_after_resize_reject_new_comments_until_space_opens() {
+    let mut wide = engine(DisplayMode::Scroll);
+    for _ in 0..4 {
+        direct(&mut wide, 2000.).unwrap();
         wide.advance_wall(Duration::from_millis(250));
     }
     wide.configure(
@@ -350,49 +445,62 @@ fn density_band_keeps_admission_width_independent_and_respects_resized_viewport(
         1.,
     )
     .unwrap();
+    assert!(direct(&mut wide, 2000.).is_none());
+    wide.advance_wall(Duration::from_secs(5));
     let spawn = direct(&mut wide, 2000.).unwrap();
     assert!(spawn.y < wide.lane_count() as f64 * wide.viewport.spacing());
 }
 
 #[test]
-fn seek_restores_density_before_the_oldest_surviving_comment() {
-    let mut normal = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    let records: Vec<_> = (0..=160)
-        .map(|index| record(&index.to_string(), index as f64 / 4., Position::Right))
-        .collect();
-    normal.load(records.clone());
-    let long_width = 2000.;
-    for record in &records {
-        normal.set_position(record.time);
+fn seek_restores_surviving_trajectories_in_both_densities() {
+    for (density, width) in [(DensityMode::Normal, 100.), (DensityMode::All, 2000.)] {
+        let mut normal = engine(DisplayMode::Scroll);
+        let records: Vec<_> = (0..=160)
+            .map(|index| record(&index.to_string(), index as f64 / 4., Position::Right))
+            .collect();
+        normal.load(records.clone());
+        normal.set_density(density);
+        for record in &records {
+            normal.set_position(record.time);
+            normal.advance_wall(Duration::ZERO);
+            let due = normal.next_due().unwrap();
+            timed(&mut normal, due, width).unwrap();
+        }
+        let target = seconds(40.125).unwrap();
+        normal.set_position(target);
         normal.advance_wall(Duration::ZERO);
-        let due = normal.next_due().unwrap();
-        timed(&mut normal, due, long_width).unwrap();
-    }
-    let target = seconds(40.125).unwrap();
-    normal.set_position(target);
-    normal.advance_wall(Duration::ZERO);
 
-    let mut restored = engine(DisplayMode::Scroll, PlacementMode::Sequential);
-    restored.load(records);
-    restored.seek(target);
-    while let Some(due) = restored.next_due() {
-        timed(&mut restored, due, long_width).unwrap();
+        let mut restored = engine(DisplayMode::Scroll);
+        restored.set_density(density);
+        restored.load(records);
+        restored.seek(target);
+        while let Some(due) = restored.next_due() {
+            timed(&mut restored, due, width).unwrap();
+        }
+        let poses = |e: &Engine| {
+            let mut poses: Vec<_> = e.visuals().into_iter().map(|(_, visual)| visual).collect();
+            poses.sort_by(|a, b| a.x.total_cmp(&b.x));
+            poses
+        };
+        let mut expected = poses(&normal);
+        let mut actual = poses(&restored);
+        {
+            // Rows freed before the seek are available again during reconstruction.
+            for pose in expected.iter_mut().chain(&mut actual) {
+                pose.y = 0.;
+            }
+        }
+        assert_eq!(actual, expected);
+        restored.set_paused(true);
+        let before = poses(&restored);
+        restored.advance_wall(Duration::from_secs(2));
+        assert_eq!(poses(&restored), before);
     }
-    let poses = |e: &Engine| {
-        let mut poses: Vec<_> = e.visuals().into_iter().map(|(_, visual)| visual).collect();
-        poses.sort_by(|a, b| a.x.total_cmp(&b.x));
-        poses
-    };
-    assert_eq!(poses(&restored), poses(&normal));
-    restored.set_paused(true);
-    let before = poses(&restored);
-    restored.advance_wall(Duration::from_secs(2));
-    assert_eq!(poses(&restored), before);
 }
 
 #[test]
 fn pop_rises_slows_and_falls_with_bounded_tilt_and_fade() {
-    let mut e = engine(DisplayMode::Pop, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Pop);
     let born = direct(&mut e, 160.).unwrap();
     assert!(born.y >= e.viewport.height);
     assert!(born.rotation.abs() <= POP_MAX_ROTATION_DEGREES);
@@ -413,14 +521,14 @@ fn pop_rises_slows_and_falls_with_bounded_tilt_and_fade() {
 
 #[test]
 fn timed_pop_seek_restores_the_same_trajectory_and_paused_clock() {
-    let mut normal = engine(DisplayMode::Pop, PlacementMode::Random);
+    let mut normal = engine(DisplayMode::Pop);
     normal.load(vec![record("stable", 1., Position::Top)]);
     normal.set_position(seconds(1.).unwrap());
     let due = normal.next_due().unwrap();
     timed(&mut normal, due, 160.).unwrap();
     normal.set_position(seconds(3.).unwrap());
     let expected = normal.visuals()[0].1;
-    let mut restored = engine(DisplayMode::Pop, PlacementMode::Random);
+    let mut restored = engine(DisplayMode::Pop);
     restored.load(vec![record("stable", 1., Position::Top)]);
     restored.seek(seconds(3.).unwrap());
     restored.set_paused(true);
@@ -440,7 +548,7 @@ fn timed_pop_seek_restores_the_same_trajectory_and_paused_clock() {
 fn pop_choices_have_reproducible_variation() {
     let mut rotations = Vec::new();
     for n in 0..20 {
-        let mut e = engine(DisplayMode::Pop, PlacementMode::Random);
+        let mut e = engine(DisplayMode::Pop);
         e.load(Vec::new());
         e.set_position(seconds(2.).unwrap());
         let a = timed(&mut e, record(&n.to_string(), 1., Position::Right), 100.).unwrap();
@@ -454,18 +562,18 @@ fn pop_choices_have_reproducible_variation() {
 
 #[test]
 fn switching_presentation_invalidates_old_measurements() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     let pending = e
         .prepare(Comment::new("old", Position::Right, 0).unwrap())
         .unwrap();
-    e.set_presentation(Presentation::new(DisplayMode::Pop, PlacementMode::Random).unwrap());
+    e.set_presentation(Presentation::new(DisplayMode::Pop));
     assert!(e.measured(pending.id.value(), 120.).is_none());
     assert_eq!(direct(&mut e, 120.).unwrap().display, DisplayMode::Pop);
 }
 
 #[test]
-fn font_resize_preserves_speed_deadline_and_does_not_search_for_a_free_row() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+fn font_resize_preserves_deadline_and_moves_the_new_tail_to_the_edge() {
+    let mut e = engine(DisplayMode::Scroll);
     let first = direct(&mut e, 100.).unwrap();
     e.advance_wall(Duration::from_secs(1));
     let before = e.visuals()[0].1;
@@ -490,13 +598,13 @@ fn font_resize_preserves_speed_deadline_and_does_not_search_for_a_free_row() {
     e.advance_wall(Duration::from_secs(1));
     assert_eq!(
         before.x - e.visuals()[0].1.x,
-        e.viewport.width / SCROLL_SECONDS
+        (before.x + 700.) / updates[0].remaining.as_secs_f64()
     );
 }
 
 #[test]
 fn resize_pop_and_hide_release_display_without_late_resurrection() {
-    let mut e = engine(DisplayMode::Pop, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Pop);
     let first = direct(&mut e, 200.).unwrap();
     e.advance_wall(first.lifetime / 2);
     e.set_paused(true);
@@ -528,16 +636,11 @@ fn resize_pop_and_hide_release_display_without_late_resurrection() {
 #[test]
 fn unknown_and_unavailable_choices_are_rejected_at_api_boundary() {
     assert!(DisplayMode::parse("unknown").is_none());
-    assert!(PlacementMode::parse("unknown").is_none());
-    #[cfg(not(feature = "evaluation-collision-layout"))]
-    assert!(PlacementMode::parse("collision").is_none());
-    #[cfg(feature = "evaluation-collision-layout")]
-    assert!(Presentation::new(DisplayMode::Pop, PlacementMode::Collision).is_none());
 }
 
 #[test]
-fn normal_density_allows_twelve_per_second_and_two_in_a_burst() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+fn fountain_retains_the_time_budget() {
+    let mut e = engine(DisplayMode::Pop);
     e.configure(
         Viewport {
             height: 720.,
@@ -561,7 +664,7 @@ fn normal_density_allows_twelve_per_second_and_two_in_a_burst() {
 
 #[test]
 fn batched_live_updates_keep_their_slots_and_full_visual_lifetime() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     let records = (0..4)
         .map(|index| {
             let mut r = record(&index.to_string(), index as f64 * 0.5, Position::Right);
@@ -573,7 +676,7 @@ fn batched_live_updates_keep_their_slots_and_full_visual_lifetime() {
     while let Some(due) = e.next_due() {
         let spawn = timed(&mut e, due, 128.).unwrap();
         assert_eq!(spawn.from_x, e.viewport.width);
-        assert_eq!(spawn.lifetime, seconds(6.).unwrap());
+        assert_eq!(spawn.lifetime, seconds(SCROLL_SECONDS).unwrap());
     }
     assert_eq!(e.active_count(), 4);
 }
@@ -582,42 +685,32 @@ fn batched_live_updates_keep_their_slots_and_full_visual_lifetime() {
 fn all_density_displays_same_time_bursts_and_releases_every_comment() {
     const BURST: usize = 256;
     for display in [DisplayMode::Scroll, DisplayMode::Pop] {
-        for placement in [
-            PlacementMode::Sequential,
-            PlacementMode::Random,
-            #[cfg(feature = "evaluation-collision-layout")]
-            PlacementMode::Collision,
-        ] {
-            if Presentation::new(display, placement).is_none() {
-                continue;
-            }
-            let mut e = engine(display, placement);
-            e.set_density(DensityMode::All);
-            for index in 0..BURST {
-                let spawn = timed(
-                    &mut e,
-                    record(&index.to_string(), 0., Position::Right),
-                    128.,
-                )
-                .unwrap();
-                assert!(spawn.lifetime <= MAX_LIFETIME);
-            }
-            assert_eq!(e.active_count(), BURST);
-            let visuals = e.visuals();
-            assert!(
-                visuals
-                    .windows(2)
-                    .any(|pair| pair[0].1.y != pair[1].1.y || pair[0].1.x != pair[1].1.x)
-            );
-            assert_eq!(e.advance_wall(MAX_LIFETIME).len(), BURST);
-            assert_eq!(e.active_count(), 0);
+        let mut e = engine(display);
+        e.set_density(DensityMode::All);
+        for index in 0..BURST {
+            let spawn = timed(
+                &mut e,
+                record(&index.to_string(), 0., Position::Right),
+                128.,
+            )
+            .unwrap();
+            assert!(spawn.lifetime <= MAX_LIFETIME);
         }
+        assert_eq!(e.active_count(), BURST);
+        let visuals = e.visuals();
+        assert!(
+            visuals
+                .windows(2)
+                .any(|pair| pair[0].1.y != pair[1].1.y || pair[0].1.x != pair[1].1.x)
+        );
+        assert_eq!(e.advance_wall(MAX_LIFETIME).len(), BURST);
+        assert_eq!(e.active_count(), 0);
     }
 }
 
 #[test]
 fn all_density_seek_reconstructs_same_time_comments_and_surviving_rows() {
-    let mut e = engine(DisplayMode::Scroll, PlacementMode::Sequential);
+    let mut e = engine(DisplayMode::Scroll);
     e.set_density(DensityMode::All);
     let records: Vec<_> = (0..240)
         .map(|i| record(&i.to_string(), (i / 4) as f64 * 0.5, Position::Right))

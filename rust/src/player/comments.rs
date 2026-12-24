@@ -35,15 +35,6 @@ impl ffi::Player {
             .as_str()
             .into()
     }
-    pub fn comment_placement(&self) -> QString {
-        self.rust()
-            .preferences
-            .preferences()
-            .comment_presentation
-            .placement()
-            .as_str()
-            .into()
-    }
     // Normal builds omit the separate received-comment list, even with danmaku
     // off: JP7080382 / JP7277651 / JP7153786 / JP7852687. Estimated expiry
     // 2027-03-02; registry status unverified, no date-based reactivation.
@@ -57,26 +48,12 @@ impl ffi::Player {
     pub fn evaluation_wide_comments(&self) -> bool {
         cfg!(feature = "evaluation-wide-comments")
     }
-    // Pairwise collision/catch-up: JP4695583 (2026-12-11), JP6526304 / JP7178462
-    // (2027-03-02), all estimated expiry dates, not verified legal status.
-    pub fn evaluation_collision_layout(&self) -> bool {
-        cfg!(feature = "evaluation-collision-layout")
-    }
-    pub fn configure_comment_presentation(
-        mut self: Pin<&mut Self>,
-        display: QString,
-        placement: QString,
-    ) -> bool {
-        use viewer_comments::danmaku::{DisplayMode, PlacementMode, Presentation};
-        let (Some(display), Some(placement)) = (
-            DisplayMode::parse(&display.to_string()),
-            PlacementMode::parse(&placement.to_string()),
-        ) else {
+    pub fn configure_comment_presentation(mut self: Pin<&mut Self>, display: QString) -> bool {
+        use viewer_comments::danmaku::{DisplayMode, Presentation};
+        let Some(display) = DisplayMode::parse(&display.to_string()) else {
             return false;
         };
-        let Some(value) = Presentation::new(display, placement) else {
-            return false;
-        };
+        let value = Presentation::new(display);
         if value == self.rust().preferences.preferences().comment_presentation {
             return true;
         }
@@ -85,7 +62,6 @@ impl ffi::Player {
             .preferences
             .change(crate::settings::Change::CommentPresentation(value));
         self.as_mut().comment_display_changed();
-        self.as_mut().comment_placement_changed();
         self.save_settings();
         true
     }

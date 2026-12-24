@@ -357,7 +357,7 @@ fn check_danmaku_layout(
     assert!(evaluate(
         engine,
         r#"
-        player.configure_comment_presentation("pop", "random");
+        player.configure_comment_presentation("pop");
         root.showProgram = true; root.sidebarPage = ProgramSidebar.Playback;
         commentBounds.aspectRatio = 4/3;
         danmaku.item.controller.seek(2);
@@ -411,7 +411,7 @@ fn check_danmaku_layout(
     )?);
     evaluate(
         engine,
-        "player.configure_comment_presentation('scroll','sequential'); danmaku.active = false; commentBounds.aspectRatio = Qt.binding(() => player.video_aspect_ratio); true",
+        "player.configure_comment_presentation('scroll'); danmaku.active = false; commentBounds.aspectRatio = Qt.binding(() => player.video_aspect_ratio); true",
     )?;
     Ok(())
 }

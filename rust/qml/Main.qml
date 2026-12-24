@@ -573,7 +573,6 @@ ViewerWindow {
                         onTimelineRevisionChanged: syncTimeline()
                         Component.onCompleted: { configure(); replayReady = true; syncTimeline(); }
                         displayMode: player.comment_display
-                        placementMode: player.comment_placement
                         densityMode: player.comment_density
                         // The saved text size is relative to a 1280 x 720 picture.
                         // This item's height follows the fitted video, excluding bars.
@@ -1104,16 +1103,14 @@ ViewerWindow {
             onDataBroadcastRequested: root.pressDataButton()
             onDataBroadcastKeyRequested: function(key) { root.sendDataBroadcastKey(key); }
             evaluationCommentList: player.evaluation_comment_list
-            evaluationCollision: player.evaluation_collision_layout
             displayMode: player.comment_display
-            placementMode: player.comment_placement
             densityMode: player.comment_density
             textSize: player.comment_font_size
             textOpacity: player.comment_opacity
             speed: player.comment_speed
             shadowEnabled: player.comment_shadow_enabled
             onDensityRequested: function(density) { player.configure_comment_density(density); }
-            onPresentationRequested: function(display, placement) { player.configure_comment_presentation(display, placement); }
+            onPresentationRequested: function(display) { player.configure_comment_presentation(display); }
             onAdjusted: function(size, opacity, speed) {
                 player.configure_danmaku(player.danmaku_enabled, size, opacity, speed);
                 player.save_settings();

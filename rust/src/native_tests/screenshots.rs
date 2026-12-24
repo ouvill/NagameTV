@@ -485,7 +485,7 @@ pub(super) fn run(
     );
     evaluate(
         engine,
-        "captions.item.visible=false; player.configure_comment_presentation('pop','random'); danmaku.item.controller.seek(2); true",
+        "captions.item.visible=false; player.configure_comment_presentation('pop'); danmaku.item.controller.seek(2); true",
     )?;
     pump(app, SETTLE);
     let fountain = capture(app, engine)?;
@@ -508,7 +508,7 @@ pub(super) fn run(
     );
     evaluate(
         engine,
-        "player.configure_comment_presentation('scroll','sequential'); true",
+        "player.configure_comment_presentation('scroll'); true",
     )?;
     evaluate(
         engine,

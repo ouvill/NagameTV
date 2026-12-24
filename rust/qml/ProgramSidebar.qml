@@ -18,16 +18,14 @@ FocusScope {
     property bool danmakuEnabled: false
     property bool commentsEnabled: false
     property bool evaluationCommentList: false
-    property bool evaluationCollision: false
     property string displayMode: "scroll"
-    property string placementMode: "sequential"
     property string densityMode: "normal"
     property real textSize: 24
     property real textOpacity: 1
     property real speed: 1
     property bool shadowEnabled: true
     signal densityRequested(string densityMode)
-    signal presentationRequested(string displayMode, string placementMode)
+    signal presentationRequested(string displayMode)
     signal adjusted(real textSize, real textOpacity, real speed)
     signal shadowRequested(bool enabled)
     property bool statsVisible: false
@@ -338,9 +336,7 @@ FocusScope {
             commentsEnabled: root.commentsEnabled
             danmakuEnabled: root.danmakuEnabled
             displayMode: root.displayMode
-            placementMode: root.placementMode
             densityMode: root.densityMode
-            evaluationCollision: root.evaluationCollision
             textSize: root.textSize
             textOpacity: root.textOpacity
             speed: root.speed
@@ -363,7 +359,7 @@ FocusScope {
                 else footer.enter();
             }
             onDensityRequested: function(density) { root.densityRequested(density); }
-            onPresentationRequested: function(display, placement) { root.presentationRequested(display, placement); }
+            onPresentationRequested: function(display) { root.presentationRequested(display); }
             onDanmakuRequested: function(enabled) { root.danmakuRequested(enabled); }
             onAdjusted: function(size, opacity, speed) { root.adjusted(size, opacity, speed); }
             onShadowRequested: function(enabled) { root.shadowRequested(enabled); }

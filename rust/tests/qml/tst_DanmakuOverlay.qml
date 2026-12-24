@@ -4,7 +4,7 @@ import QtTest
 import MinimalViewer as Viewer
 
 TestCase {
-    name: "DanmakuLegacyOverlay"
+    name: "DanmakuOverlay"
     when: windowShown
     visible: true
     width: 640
@@ -19,8 +19,6 @@ TestCase {
     function init() {
         overlay = createTemporaryObject(component, this);
         verify(overlay !== null);
-        if (!overlay.controller.set_presentation("scroll", "collision"))
-            skip("Legacy layout is compiled only in the evaluation build.");
     }
     function test_burst_and_clear_reuse_are_driven_by_core() {
         for (let i = 0; i < 1000; ++i)

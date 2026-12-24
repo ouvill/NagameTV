@@ -10,7 +10,6 @@ Item {
     required property real textOpacity
     required property real speed
     property string displayMode: "scroll"
-    property string placementMode: "sequential"
     property string densityMode: "normal"
     property bool shadowEnabled: true
     property bool fullScreen: false
@@ -86,8 +85,7 @@ Item {
         old.forEach(item => { item.visible = false; item.destroy(); });
     }
     onDensityModeChanged: backend.set_density(densityMode)
-    onDisplayModeChanged: backend.set_presentation(displayMode, placementMode)
-    onPlacementModeChanged: backend.set_presentation(displayMode, placementMode)
+    onDisplayModeChanged: backend.set_presentation(displayMode)
     onWidthChanged: configure()
     onHeightChanged: configure()
     onFontSizeChanged: configure()
@@ -102,7 +100,7 @@ Item {
     Component.onCompleted: {
         backend.set_visible(visible);
         backend.set_density(densityMode);
-        backend.set_presentation(displayMode, placementMode);
+        backend.set_presentation(displayMode);
         configure();
         backend.set_paused(paused);
     }

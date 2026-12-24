@@ -60,11 +60,7 @@ pub mod ffi {
             own: bool,
         ) -> bool;
         #[qinvokable]
-        fn set_presentation(
-            self: Pin<&mut DanmakuController>,
-            display: QString,
-            placement: QString,
-        ) -> bool;
+        fn set_presentation(self: Pin<&mut DanmakuController>, display: QString) -> bool;
         #[qinvokable]
         fn measured(self: Pin<&mut DanmakuController>, token: u32, width: f64);
         #[qinvokable]
@@ -304,20 +300,11 @@ impl ffi::DanmakuController {
         self.publish();
         accepted
     }
-    pub fn set_presentation(
-        mut self: Pin<&mut Self>,
-        display: QString,
-        placement: QString,
-    ) -> bool {
-        let (Some(display), Some(placement)) = (
-            danmaku_core::DisplayMode::parse(&display.to_string()),
-            danmaku_core::PlacementMode::parse(&placement.to_string()),
-        ) else {
+    pub fn set_presentation(mut self: Pin<&mut Self>, display: QString) -> bool {
+        let Some(display) = danmaku_core::DisplayMode::parse(&display.to_string()) else {
             return false;
         };
-        let Some(presentation) = danmaku_core::Presentation::new(display, placement) else {
-            return false;
-        };
+        let presentation = danmaku_core::Presentation::new(display);
         if self
             .as_mut()
             .rust_mut()

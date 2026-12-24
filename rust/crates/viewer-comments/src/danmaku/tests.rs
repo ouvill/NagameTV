@@ -1,9 +1,6 @@
 use super::*;
 fn engine(height: f64) -> Engine {
     let mut engine = Engine::default();
-    engine.set_presentation(
-        Presentation::new(DisplayMode::Scroll, PlacementMode::Collision).unwrap(),
-    );
     assert_eq!(
         engine.configure(
             Viewport {
@@ -644,7 +641,6 @@ fn new_rows_during_animation_and_rapid_reversal_never_overflow() {
 #[test]
 fn small_view_with_large_text_keeps_old_rows_and_rejects_new_when_ui_fills_space() {
     let mut e = Engine::default();
-    e.set_presentation(Presentation::new(DisplayMode::Scroll, PlacementMode::Collision).unwrap());
     let viewport = Viewport {
         width: 400.,
         height: 240.,
